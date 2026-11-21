@@ -54,7 +54,12 @@ Full design and rationale: `docs/djprep-design.md`.
 
 ## Rules for working in here
 
-- **Never run `--fix` against `usb/` or a real bucket to test something.** Copy to /tmp.
+- **The existing library is PRODUCTION. Never test against it — not even a read-only
+  audit.** Create isolated test folders instead: `mktemp -d` plus `tests/fixtures.sh`'s
+  `mkfix` generates any format you need in seconds. A small isolated fixture beats a
+  copy of real data.
+- A read-only oracle copy for regression lives at `~/djprep-fixtures/oracle/`
+  (`chmod a-w`). Use that, never the originals.
 - **Never delete audio without asking**, even an apparent duplicate. Verify with md5 and
   report; let Richie decide.
 - **Do not delete `32bit 20261120/`.** It holds the 16 float32 sources and the 16

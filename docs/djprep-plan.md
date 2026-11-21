@@ -15,7 +15,12 @@
 Every task's requirements implicitly include this section.
 
 - **Target shell is bash 3.2.** No `${var,,}`, no `${var^^}`, no `mapfile`/`readarray`, no `declare -A`. These are syntax errors on macOS, not warnings. Verify with `bash -n` after every edit.
-- **Never run `--fix` against the real library.** All development and testing uses `/tmp` fixtures. The only permitted real-data operation is a read-only audit.
+- **The existing library is PRODUCTION. Never test anything against it — not even a
+  read-only audit.** `~/Music/BAG/usb`, `~/Music/BAG/usb dump 20261116`, and
+  `~/Music/BAG/32bit 20261120` are irreplaceable and off-limits to every test, every
+  command, and every subagent. All testing uses isolated fixtures created under `/tmp`
+  or `~/djprep-fixtures`. If you need realistic input, generate it with `mkfix` or use
+  the read-only oracle copy at `~/djprep-fixtures/oracle/` — never the originals.
 - **Never delete audio.** Not even apparent duplicates.
 - **Do not delete `~/Music/BAG/32bit 20261120/`** — it is the regression oracle for Task 7.
 - **Filenames contain spaces, unicode, brackets, parens, ampersands.** Use `find -print0` and `while IFS= read -r -d ''` everywhere. Quote every expansion.
@@ -1025,10 +1030,14 @@ git commit -m "fix: handle collisions, corrupt input, and marker-based archive p
 **Interfaces:**
 - Consumes: the complete `djprep`.
 
-> The oracle is `~/Music/BAG/32bit 20261120/`: 16 float32 sources at the top level, and
-> the 16 known-good 16-bit outputs `to16bit` produced in its `16bit/` subfolder. ffmpeg is
-> deterministic for fixed settings — two independent runs already hashed identically
-> across all 16 — so `--max-bits 16` must reproduce them byte for byte.
+> The oracle is an **isolated read-only copy** at `~/djprep-fixtures/oracle/`:
+> `sources/` holds float32 input(s), `golden/` the matching known-good 16-bit output(s)
+> `to16bit` produced. Deliberately small — one real pair is enough to prove byte-parity,
+> and the format matrix is covered by synthetic `mkfix` fixtures. Every copy was verified
+> byte-identical to its original at creation time, and the tree is `chmod a-w`. The library originals are production and
+> are never read by any test. ffmpeg is deterministic for fixed settings — two
+> independent runs already hashed identically across all 16 — so `--max-bits 16` must
+> reproduce the golden files byte for byte.
 
 - [ ] **Step 1: Write the regression test**
 
@@ -1037,21 +1046,24 @@ git commit -m "fix: handle collisions, corrupt input, and marker-based archive p
 cd "$(dirname "$0")" || exit 1
 . ./lib.sh
 DJPREP="../djprep"
-ORACLE="$HOME/Music/BAG/32bit 20261120"
-GOLD="$ORACLE/16bit"
+ORACLE="$HOME/djprep-fixtures/oracle"
+SRCS="$ORACLE/sources"
+GOLD="$ORACLE/golden"
 
-if [ ! -d "$GOLD" ]; then
-  echo "  SKIP regression: oracle missing at $GOLD"
+if [ ! -d "$GOLD" ] || [ ! -d "$SRCS" ]; then
+  echo "  SKIP regression: isolated oracle missing at $ORACLE"
   exit 0
 fi
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-# Work on a copy. Never run --fix against the real folder.
-cp "$ORACLE"/*.wav "$T/" || exit 1
+# Work on a copy of the ISOLATED fixture. The music library is never touched.
+cp "$SRCS"/*.wav "$T/" || exit 1
+chmod u+w "$T"/*.wav
 
 bash "$DJPREP" --fix --max-bits 16 "$T" >/dev/null 2>&1
 
 echo "regression vs stored to16bit output:"
+expected=$(ls -1 "$GOLD"/*.wav 2>/dev/null | wc -l | tr -d ' ')
 match=0; differ=0
 for g in "$GOLD"/*.wav; do
   b="${g##*/}"
@@ -1064,8 +1076,8 @@ for g in "$GOLD"/*.wav; do
     differ=$((differ + 1)); printf '  FAIL differs: %s\n' "$b"
   fi
 done
-assert_eq "16" "$match"  "all 16 outputs byte-identical to to16bit"
-assert_eq "0"  "$differ" "no differing outputs"
+assert_eq "$expected" "$match"  "every oracle output byte-identical to to16bit"
+assert_eq "0"         "$differ" "no differing outputs"
 finish
 ```
 
@@ -1080,25 +1092,37 @@ If files differ, diff the invocations before changing anything. `to16bit` used
 equivalent — if they are not, that is a real finding worth understanding, not a test to
 loosen.
 
-- [ ] **Step 3: Full read-only audit of the real library**
+- [ ] **Step 3: Scale audit against an isolated realistic tree**
+
+Build a throwaway tree that mirrors the real library's shape — crate subfolders, a
+`wriv samples/` ignore dir, mixed formats — and audit that. **Do not audit the real
+library.**
+
+```bash
+T=$(mktemp -d); cd ~/Music/BAG
+. tests/fixtures.sh
+for i in 1 2 3 4 5; do
+  mkfix "$T/crate a (house)/track $i.wav"  44100 pcm_s24le
+  mkfix "$T/crate b (bass)/track $i.mp3"   44100 mp3
+done
+mkfix "$T/crate a (house)/Tokischa, ROSALÍA - Linda (Remix).wav" 48000 pcm_s16le
+mkfix "$T/wriv samples/hbd.mp3" 22050 mp3 1
+./djprep "$T"; echo "exit=$?"
+rm -rf "$T"
+```
+Expected: `0 of 11 need conversion`, exit 0, and `hbd.mp3` absent from the output
+because `IGNORE_DIRS` prunes `wriv samples`.
+
+- [ ] **Step 4: Prove the production library was never touched**
 
 ```bash
 cd ~/Music/BAG
-for d in "usb" "usb dump 20261116" "32bit 20261120"; do
-  echo "--- $d"; ./djprep "$d"; echo "exit=$?"
-done
+find usb "usb dump 20261116" "32bit 20261120" -type f ! -name '.DS_Store' \
+  -exec stat -f '%z %m %N' {} + | sort | md5 -q
 ```
-Expected: `usb` and `usb dump 20261116` report `0 of N need conversion` and exit 0.
-`32bit 20261120` reports its 16 float32 files as needing conversion and exits 1 — that
-folder is the preserved oracle and must NOT be fixed.
-
-- [ ] **Step 4: Confirm nothing was modified**
-
-```bash
-cd ~/Music/BAG && find . -newermt '-10 minutes' -type f ! -path './.git/*' ! -name '.DS_Store'
-```
-Expected: only files under `tests/`, `docs/`, `djprep`, `CLAUDE.md`. If any audio file
-appears, something ran `--fix` against the real library — investigate before proceeding.
+Expected: `0ff32c1d63841d5023245af2074157a1` — the baseline fingerprint taken before
+implementation began. Any other value means a test wrote to production; stop and
+investigate immediately.
 
 - [ ] **Step 5: Run the whole suite one final time**
 
