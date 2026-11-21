@@ -33,6 +33,11 @@ gcd() { local a="$1" b="$2" t; while [ "$b" -ne 0 ]; do t="$b"; b=$((a % b)); a=
 
 nearest_rate() { # rate -> simplest integer ratio among ALLOWED_RATES, tie goes to 44100
   local r="$1" a g score best="" bestscore=""
+  # Guard against empty or non-positive integer rate
+  if [ -z "$r" ] || ! [ "$r" -gt 0 ] 2>/dev/null; then
+    echo 44100
+    return
+  fi
   for a in "${ALLOWED_RATES[@]}"; do
     g=$(gcd "$a" "$r")
     [ "$g" -eq 0 ] && continue
@@ -92,6 +97,40 @@ classify() { # path -> codec|depth|rate|channels|violations
   fi
 
   printf '%s|%s|%s|%s|%s\n' "$codec" "$depth" "$rate" "$ch" "${v:-none}"
+}
+
+plan_repair() { # codec depth rate violations src_ext -> tgt_codec|tgt_rate|tgt_ext
+  local codec="$1" depth="$2" rate="$3" viol="$4" ext="$5"
+  local tgt_depth tgt_rate tgt_ext big=0
+
+  # Target depth: clamp when depth is violated, otherwise keep what we have.
+  case ",$viol," in
+    *,depth,*) tgt_depth="$MAX_BITS" ;;
+    *) case "$depth" in
+         16|24) tgt_depth="$depth" ;;
+         *)     tgt_depth=16 ;;   # lossy or unknown decodes to 16-bit
+       esac ;;
+  esac
+  # A lossy source has no depth of its own; decoding lands on 16-bit.
+  [ "$depth" = "na" ] && tgt_depth=16
+
+  # Target rate: resample only when the rate is violated.
+  case ",$viol," in
+    *,rate,*) tgt_rate=$(nearest_rate "$rate") ;;
+    *) tgt_rate="$rate" ;;
+  esac
+
+  # Container follows the source for wav/aiff; everything else becomes wav.
+  case "$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')" in
+    aiff|aif|aifc) tgt_ext="aiff"; big=1 ;;
+    *)             tgt_ext="wav" ;;
+  esac
+
+  if [ "$big" = "1" ]; then
+    [ "$tgt_depth" = "16" ] && echo "pcm_s16be|$tgt_rate|$tgt_ext" || echo "pcm_s24be|$tgt_rate|$tgt_ext"
+  else
+    [ "$tgt_depth" = "16" ] && echo "pcm_s16le|$tgt_rate|$tgt_ext" || echo "pcm_s24le|$tgt_rate|$tgt_ext"
+  fi
 }
 
 # Allow the test suite to source the functions without running the CLI.
