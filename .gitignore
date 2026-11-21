@@ -1,0 +1,21 @@
+# Ignore everything by default — this folder is a 16GB music library.
+*
+# Un-ignore directories so git can descend into them.
+!*/
+# Un-ignore only the tool files.
+!djprep
+!CLAUDE.md
+!.gitignore
+!docs/**
+!tests/**
+# Re-ignore audio anywhere, in case one lands in tests/.
+*.wav
+*.aif
+*.aiff
+*.flac
+*.mp3
+*.m4a
+*.asd
+.DS_Store
+# SDD scratch
+.superpowers/

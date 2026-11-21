@@ -1,0 +1,80 @@
+# BAG — DJ library
+
+Richie's DJ bag: the music that goes on USB sticks and gets played on Pioneer gear.
+This is a music library, **not a code repo** — it is not under git, and the audio files
+here are irreplaceable masters and purchases. Treat every file as precious.
+
+## Structure
+
+```
+BAG/
+├── usb/                      crates by energy: light / medium / heavy / fast / big /
+│                             future / chill / memes  (the long-standing organisation)
+├── usb dump 20261116/        date bucket
+├── 32bit 20261120/           date bucket (see "Do not delete" below)
+├── docs/djprep-design.md     djprep design spec
+└── djprep                    compatibility audit + conversion tool
+```
+
+New material arrives in **date buckets** named `<label> YYYYMMDD`. Playlists live in
+rekordbox; folders are just storage. The working pattern is: drop a new bucket, audit it,
+convert what the gear cannot play, add to rekordbox.
+
+## Target hardware
+
+Four machines. The fleet envelope is **≤24-bit, 44.1 or 48 kHz**.
+
+| Machine | WAV / AIFF | Max rate |
+|---|---|---|
+| **XDJ-RR** | 16 / 24-bit | **48 kHz** ← binding constraint |
+| CDJ-2000NXS2 | 16 / 24-bit | 96 kHz |
+| CDJ-3000 | 16 / 24-bit | 96 kHz |
+| XDJ-AZ | 16 / 24-bit | 96 kHz |
+
+**No Pioneer player accepts a 32-bit file.** The CDJ-3000's "96 kHz/32-bit float" spec is
+its internal processing path, not file support. 32-bit float WAVs load in rekordbox and
+then fail on the player — this is the failure mode that motivated `djprep`.
+
+24-bit is fine everywhere. Do not convert 24-bit to 16-bit without being asked.
+
+## djprep
+
+```
+./djprep "usb dump 20261116"            # audit (read-only, the default)
+./djprep --fix "usb dump 20261116"      # convert in place, archive originals
+./djprep --fix --max-bits 16 folder     # force 16-bit
+```
+
+Audit is read-only and safe to run anywhere. `--fix` is the only path that writes:
+it converts to a temp file, verifies it, then moves the original into
+`_original_bad_format/` and the replacement into its place. Nothing is displaced until a
+verified replacement exists.
+
+Full design and rationale: `docs/djprep-design.md`.
+
+## Rules for working in here
+
+- **Never run `--fix` against `usb/` or a real bucket to test something.** Copy to /tmp.
+- **Never delete audio without asking**, even an apparent duplicate. Verify with md5 and
+  report; let Richie decide.
+- **Do not delete `32bit 20261120/`.** It holds the 16 float32 sources and the 16
+  known-good 16-bit outputs that serve as djprep's regression oracle. It can go once
+  djprep passes that test.
+- `usb/wriv samples/` is excluded from compliance checks by policy. The 22 kHz mono
+  one-shots in there are intentional and are not problems to fix.
+- Prefer `ffmpeg`/`ffprobe` (Homebrew, 9.0.2). `afconvert` exists but truncates instead
+  of dithering on bit-depth reduction.
+
+## Gotchas learned the hard way
+
+- **macOS ships bash 3.2.** No `${var,,}`, no `mapfile`, no associative arrays. These are
+  syntax errors, not warnings — a script using them dies on first run.
+- **`bits_per_raw_sample` is `N/A` for both `pcm_s16le` and `pcm_f32le`.** Derive bit
+  depth from the codec name instead; the obvious field is useless where it matters.
+- **Prune by marker file, never by folder name.** `32bit` was renamed to
+  `32bit 20261120` mid-session and a name-based exclusion silently stopped matching,
+  causing handled files to be re-reported as problems.
+- Filenames here contain spaces, unicode (`ROSALÍA`), brackets, parens and ampersands.
+  Use `-print0` / `read -r -d ''` everywhere.
+- Bitrate is a quick bit-depth tell in the rekordbox browser: 1411 = 16/44.1,
+  2117 = 24/44.1, 2822 = 32/44.1, 3072 = 32/48.
