@@ -29,7 +29,7 @@ mkfix "$T/lowmp3.mp3" 22050 mp3 1
 mkfix "$T/fl.flac"   44100 flac
 
 assert_eq "none"  "$(classify "$T/ok24.wav"   | cut -d'|' -f5)" "24/48 is compliant"
-assert_eq "depth" "$(classify "$T/f32.wav"    | cut -d'|' -f5)" "float32 is a depth violation"
+assert_eq "depth,codec" "$(classify "$T/f32.wav"    | cut -d'|' -f5)" "float32 violates depth and codec"
 assert_eq "rate"  "$(classify "$T/hi.wav"     | cut -d'|' -f5)" "96k is a rate violation"
 assert_eq "none"  "$(classify "$T/okmp3.mp3"  | cut -d'|' -f5)" "320k 44.1 mp3 is compliant"
 assert_eq "rate"  "$(classify "$T/lowmp3.mp3" | cut -d'|' -f5)" "22k mp3 is a rate violation"
