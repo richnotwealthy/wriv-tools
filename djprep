@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# djprep — audit and repair audio files for Pioneer DJ hardware compatibility.
+# Design: docs/djprep-design.md
+set -uo pipefail
+
+# ---------------------------------------------------------------- policy ----
+MAX_BITS=24
+ALLOWED_RATES=(44100 48000)
+ALLOWED_CODECS=(pcm_s16le pcm_s24le pcm_s16be pcm_s24be pcm_f32le pcm_f32be pcm_f64le pcm_f64be mp3 aac)
+ALLOW_FLAC=0
+IGNORE_DIRS=("wriv samples")
+ARCHIVE_DIR="_original_bad_format"
+ARCHIVE_MARKER=".djprep-archive"
+TMP_SUBDIR=".djprep-tmp"
+DITHER="triangular_hp"
+EXTS=(wav aiff aif aifc flac w64 caf mp3 m4a aac)
+# ------------------------------------------------------------ end policy ----
+
+depth_of() { # codec bits_per_raw_sample
+  case "$1" in
+    pcm_s16le|pcm_s16be) echo 16 ;;
+    pcm_s24le|pcm_s24be) echo 24 ;;
+    pcm_s32le|pcm_s32be) echo 32 ;;
+    pcm_f32le|pcm_f32be|pcm_f64le|pcm_f64be) echo float ;;
+    pcm_u8|pcm_s8) echo 8 ;;
+    flac|alac) if [ -n "$2" ] && [ "$2" != "N/A" ]; then echo "$2"; else echo unknown; fi ;;
+    mp3|aac|vorbis|opus|wmav1|wmav2) echo na ;;
+    *) echo unknown ;;
+  esac
+}
+
+gcd() { local a="$1" b="$2" t; while [ "$b" -ne 0 ]; do t="$b"; b=$((a % b)); a="$t"; done; echo "$a"; }
+
+nearest_rate() { # rate -> simplest integer ratio among ALLOWED_RATES, tie goes to 44100
+  local r="$1" a g score best="" bestscore=""
+  for a in "${ALLOWED_RATES[@]}"; do
+    g=$(gcd "$a" "$r")
+    [ "$g" -eq 0 ] && continue
+    score=$(( a / g + r / g ))
+    if [ -z "$bestscore" ] || [ "$score" -lt "$bestscore" ] ||
+       { [ "$score" -eq "$bestscore" ] && [ "$a" -eq 44100 ]; }; then
+      best="$a"; bestscore="$score"
+    fi
+  done
+  echo "$best"
+}
+
+in_list() { # needle, then list members
+  local n="$1"; shift
+  local x
+  for x in "$@"; do [ "$x" = "$n" ] && return 0; done
+  return 1
+}
+
+classify() { # path -> codec|depth|rate|channels|violations
+  local f="$1" info codec fmt rate ch bits depth v=""
+  info=$(ffprobe -v error -select_streams a:0 \
+         -show_entries stream=codec_name,sample_fmt,sample_rate,channels,bits_per_raw_sample \
+         -of default=nw=1 "$f" 2>/dev/null)
+  codec=$(printf '%s\n' "$info" | sed -n 's/^codec_name=//p')
+  fmt=$(printf '%s\n'   "$info" | sed -n 's/^sample_fmt=//p')
+  rate=$(printf '%s\n'  "$info" | sed -n 's/^sample_rate=//p')
+  ch=$(printf '%s\n'    "$info" | sed -n 's/^channels=//p')
+  bits=$(printf '%s\n'  "$info" | sed -n 's/^bits_per_raw_sample=//p')
+  [ "$bits" = "N/A" ] && bits=""
+
+  if [ -z "$codec" ] || [ -z "$rate" ]; then
+    echo "||||probe_failed"; return
+  fi
+
+  depth=$(depth_of "$codec" "$bits")
+
+  # depth violation: float of any width, or an integer depth above the ceiling
+  if [ "$depth" = "float" ]; then
+    v="depth"
+  elif [ "$depth" != "na" ] && [ "$depth" != "unknown" ] && [ "$depth" -gt "$MAX_BITS" ] 2>/dev/null; then
+    v="depth"
+  fi
+
+  # rate violation
+  if ! in_list "$rate" "${ALLOWED_RATES[@]}"; then
+    v="${v:+$v,}rate"
+  fi
+
+  # codec violation (FLAC is conditionally allowed)
+  if ! in_list "$codec" "${ALLOWED_CODECS[@]}"; then
+    if [ "$codec" = "flac" ] && [ "$ALLOW_FLAC" = "1" ]; then
+      :
+    else
+      v="${v:+$v,}codec"
+    fi
+  fi
+
+  printf '%s|%s|%s|%s|%s\n' "$codec" "$depth" "$rate" "$ch" "${v:-none}"
+}
+
+# Allow the test suite to source the functions without running the CLI.
+[ "${DJPREP_LIB:-0}" = "1" ] && return 0
+
+echo "djprep: CLI not implemented yet (Task 3)" >&2
+exit 1
