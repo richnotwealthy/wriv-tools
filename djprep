@@ -97,5 +97,106 @@ classify() { # path -> codec|depth|rate|channels|violations
 # Allow the test suite to source the functions without running the CLI.
 [ "${DJPREP_LIB:-0}" = "1" ] && return 0
 
-echo "djprep: CLI not implemented yet (Task 3)" >&2
-exit 1
+FIX=0; JOBS=4; VERBOSE=0
+
+usage() {
+  cat <<EOF
+Usage: ${0##*/} [options] <folder>
+
+Audits <folder> for files this DJ gear cannot play. Read-only by default.
+
+  --fix            convert non-compliant files in place, archiving originals
+  --max-bits N     bit-depth ceiling (default $MAX_BITS; use 16 to force 16-bit)
+  --allow-flac     treat FLAC as compliant
+  -j N             parallel jobs (default $JOBS)
+  -v               also list compliant files
+  -h               this help
+
+Policy: <=${MAX_BITS}-bit, rates ${ALLOWED_RATES[*]}, codecs ${ALLOWED_CODECS[*]}
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fix) FIX=1; shift ;;
+    --max-bits) MAX_BITS="$2"; shift 2 ;;
+    --allow-flac) ALLOW_FLAC=1; shift ;;
+    -j) JOBS="$2"; shift 2 ;;
+    -v) VERBOSE=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    -*) echo "error: unknown option $1" >&2; usage >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+
+[ $# -eq 1 ] || { usage >&2; exit 2; }
+[ -d "$1" ] || { echo "error: not a directory: $1" >&2; exit 1; }
+command -v ffmpeg  >/dev/null || { echo "error: ffmpeg not found (brew install ffmpeg)" >&2; exit 1; }
+command -v ffprobe >/dev/null || { echo "error: ffprobe not found" >&2; exit 1; }
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "error: -j must be a positive integer" >&2; exit 2; }
+[[ "$MAX_BITS" =~ ^(16|24)$ ]] || { echo "error: --max-bits must be 16 or 24" >&2; exit 2; }
+
+ROOT=$(cd "$1" && pwd -P)
+
+scan_files() { # NUL-separated paths, archive and ignore dirs pruned
+  local args=( "$ROOT" '(' )
+  local first=1 d m
+  # prune any directory carrying the archive marker
+  while IFS= read -r -d '' m; do
+    [ "$first" -eq 1 ] || args+=( -o )
+    args+=( -path "${m%/*}" ); first=0
+  done < <(find "$ROOT" -type f -name "$ARCHIVE_MARKER" -print0 2>/dev/null)
+  # prune configured ignore dirs by name, at any depth
+  for d in "${IGNORE_DIRS[@]}"; do
+    [ "$first" -eq 1 ] || args+=( -o )
+    args+=( -name "$d" -type d ); first=0
+  done
+  # prune our own temp dir
+  [ "$first" -eq 1 ] || args+=( -o )
+  args+=( -name "$TMP_SUBDIR" -type d )
+  args+=( ')' -prune -o -type f ! -name '.*' '(' )
+  local i
+  for i in "${!EXTS[@]}"; do
+    [ "$i" -eq 0 ] || args+=( -o )
+    args+=( -iname "*.${EXTS[$i]}" )
+  done
+  args+=( ')' -print0 )
+  find "${args[@]}"
+}
+
+bad=0; total=0
+DIST=$(mktemp -t djprepdist); trap 'rm -f "$DIST"' EXIT
+
+printf 'policy: <=%s-bit, %s Hz\nfolder: %s\n\n' \
+  "$MAX_BITS" "$(IFS=/; echo "${ALLOWED_RATES[*]}")" "$ROOT"
+
+while IFS= read -r -d '' f; do
+  total=$((total + 1))
+  rec=$(classify "$f")
+  codec=$(echo "$rec" | cut -d'|' -f1)
+  depth=$(echo "$rec" | cut -d'|' -f2)
+  rate=$(echo  "$rec" | cut -d'|' -f3)
+  viol=$(echo  "$rec" | cut -d'|' -f5)
+  printf '%s %s %s\n' "$codec" "$rate" "$depth" >> "$DIST"
+  rel="${f#$ROOT/}"
+  if [ "$viol" = "none" ]; then
+    [ "$VERBOSE" = "1" ] && printf '  ok    %s\n' "$rel"
+  elif [ "$viol" = "probe_failed" ]; then
+    printf '  ????  %s (no readable audio stream)\n' "$rel"
+  else
+    bad=$((bad + 1))
+    printf '  FIX   %-58.58s  %s/%s/%s  [%s]\n' "$rel" "$codec" "$depth" "$rate" "$viol"
+    case "$codec" in
+      mp3|aac)
+        if ffprobe -v error -show_entries format_tags=title,artist -of csv=p=0 "$f" 2>/dev/null | grep -q '[^,]'; then
+          printf '        WARNING: has ID3 tags; converting to WAV will lose them\n'
+        fi ;;
+    esac
+  fi
+done < <(scan_files)
+
+printf '\nformat distribution (%d files):\n' "$total"
+sort "$DIST" | uniq -c | sort -rn | sed 's/^/  /'
+printf '\n%d of %d need conversion\n' "$bad" "$total"
+[ "$bad" -eq 0 ] || exit 1
+exit 0
