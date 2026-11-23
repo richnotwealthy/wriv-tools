@@ -133,6 +133,76 @@ plan_repair() { # codec depth rate violations src_ext -> tgt_codec|tgt_rate|tgt_
   fi
 }
 
+repair_one() { # path -> convert, verify, archive, swap
+  local f="$1" rec codec depth rate viol ext plan tgt_codec tgt_rate tgt_ext
+  rec=$(classify "$f")
+  codec=$(echo "$rec" | cut -d'|' -f1)
+  depth=$(echo "$rec" | cut -d'|' -f2)
+  rate=$(echo  "$rec" | cut -d'|' -f3)
+  viol=$(echo  "$rec" | cut -d'|' -f5)
+  [ "$viol" = "none" ] && return 0
+  [ "$viol" = "probe_failed" ] && { printf '  skip  %s (unreadable)\n' "${f#$ROOT/}"; return 0; }
+
+  ext="${f##*.}"
+  plan=$(plan_repair "$codec" "$depth" "$rate" "$viol" "$ext")
+  tgt_codec=$(echo "$plan" | cut -d'|' -f1)
+  tgt_rate=$(echo  "$plan" | cut -d'|' -f2)
+  tgt_ext=$(echo   "$plan" | cut -d'|' -f3)
+
+  local dir base stem dst tmp
+  dir="${f%/*}"; base="${f##*/}"; stem="${base%.*}"
+  dst="$dir/$stem.$tgt_ext"
+  tmp="$ROOT/$TMP_SUBDIR/$$.$RANDOM.$tgt_ext"
+  mkdir -p "$ROOT/$TMP_SUBDIR" || return 1
+
+  # Refuse to clobber a different existing file when the extension changes.
+  if [ "$dst" != "$f" ] && [ -e "$dst" ]; then
+    printf '  SKIP  %s (target %s already exists)\n' "${f#$ROOT/}" "$stem.$tgt_ext"
+    rm -f "$tmp"; return 0
+  fi
+
+  # 1. convert
+  if ! ffmpeg -nostdin -v error -y -i "$f" -map 0:a:0 \
+       -af "aresample=osr=${tgt_rate}:dither_method=${DITHER}" \
+       -c:a "$tgt_codec" -map_metadata 0 "$tmp" 2>/dev/null; then
+    printf '  FAIL  %s (conversion failed)\n' "${f#$ROOT/}"
+    rm -f "$tmp"; return 1
+  fi
+
+  # 2. verify before anything moves
+  local ocodec orate sdur odur
+  ocodec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$tmp" 2>/dev/null)
+  orate=$(ffprobe  -v error -select_streams a:0 -show_entries stream=sample_rate -of csv=p=0 "$tmp" 2>/dev/null)
+  sdur=$(ffprobe   -v error -show_entries format=duration -of csv=p=0 "$f"   2>/dev/null)
+  odur=$(ffprobe   -v error -show_entries format=duration -of csv=p=0 "$tmp" 2>/dev/null)
+  if [ "$ocodec" != "$tgt_codec" ] || [ "$orate" != "$tgt_rate" ] ||
+     ! awk -v a="${sdur:-0}" -v b="${odur:-0}" 'BEGIN{d=a-b;if(d<0)d=-d;exit !(d<0.05)}'; then
+    printf '  FAIL  %s (verify failed: got %s/%s, wanted %s/%s)\n' \
+      "${f#$ROOT/}" "$ocodec" "$orate" "$tgt_codec" "$tgt_rate"
+    rm -f "$tmp"; return 1
+  fi
+
+  # 3. archive the original (only now that a verified replacement exists)
+  local arch="$ROOT/$ARCHIVE_DIR"
+  mkdir -p "$arch" || { rm -f "$tmp"; return 1; }
+  [ -e "$arch/$ARCHIVE_MARKER" ] || \
+    printf 'Originals replaced by djprep. Excluded from scans by this marker.\n' > "$arch/$ARCHIVE_MARKER"
+  if [ -e "$arch/$base" ]; then
+    printf '  SKIP  %s (already archived)\n' "${f#$ROOT/}"
+    rm -f "$tmp"; return 0
+  fi
+  mv "$f" "$arch/$base" || { rm -f "$tmp"; return 1; }
+
+  # 4. swap the replacement in
+  if ! mv "$tmp" "$dst"; then
+    mv "$arch/$base" "$f"       # roll back
+    printf '  FAIL  %s (swap failed, original restored)\n' "${f#$ROOT/}"
+    return 1
+  fi
+  printf '  fixed %s  ->  %s/%s\n' "${f#$ROOT/}" "$tgt_codec" "$tgt_rate"
+  return 0
+}
+
 # Allow the test suite to source the functions without running the CLI.
 [ "${DJPREP_LIB:-0}" = "1" ] && return 0
 
@@ -203,7 +273,7 @@ scan_files() { # NUL-separated paths, archive and ignore dirs pruned
   find "${args[@]}"
 }
 
-bad=0; total=0
+bad=0; total=0; failed=0
 DIST=$(mktemp -t djprepdist); trap 'rm -f "$DIST"' EXIT
 
 printf 'policy: <=%s-bit, %s Hz\nfolder: %s\n\n' \
@@ -231,11 +301,23 @@ while IFS= read -r -d '' f; do
           printf '        WARNING: has ID3 tags; converting to WAV will lose them\n'
         fi ;;
     esac
+    if [ "$FIX" = "1" ]; then
+      repair_one "$f" || failed=$((failed + 1))
+    fi
   fi
 done < <(scan_files)
 
 printf '\nformat distribution (%d files):\n' "$total"
 sort "$DIST" | uniq -c | sort -rn | sed 's/^/  /'
+if [ "$FIX" = "1" ]; then
+  case "$ROOT/$TMP_SUBDIR" in
+    */.djprep-tmp) rm -rf "$ROOT/$TMP_SUBDIR" ;;
+  esac
+  printf '\n%d converted, %d failed\n' "$((bad - failed))" "$failed"
+  [ "$failed" -eq 0 ] || exit 1
+  exit 0
+fi
+
 printf '\n%d of %d need conversion\n' "$bad" "$total"
 [ "$bad" -eq 0 ] || exit 1
 exit 0
