@@ -133,7 +133,13 @@ plan_repair() { # codec depth rate violations src_ext -> tgt_codec|tgt_rate|tgt_
   fi
 }
 
+mean_vol() { # path -> mean volume in dB, or empty
+  ffmpeg -nostdin -hide_banner -nostats -v info -i "$1" -af volumedetect -f null - 2>&1 \
+    | sed -n 's/.*mean_volume: \(-*[0-9.]*\) dB.*/\1/p' | head -1
+}
+
 repair_one() { # path -> convert, verify, archive, swap
+  # Returns 0 on success, 1 on failure, 2 on skip (not converted, not an error).
   local f="$1" rec codec depth rate viol ext plan tgt_codec tgt_rate tgt_ext
   rec=$(classify "$f")
   codec=$(echo "$rec" | cut -d'|' -f1)
@@ -158,7 +164,7 @@ repair_one() { # path -> convert, verify, archive, swap
   # Refuse to clobber a different existing file when the extension changes.
   if [ "$dst" != "$f" ] && [ -e "$dst" ]; then
     printf '  SKIP  %s (target %s already exists)\n' "${f#$ROOT/}" "$stem.$tgt_ext"
-    rm -f "$tmp"; return 0
+    rm -f "$tmp"; return 2
   fi
 
   # 1. convert
@@ -182,20 +188,39 @@ repair_one() { # path -> convert, verify, archive, swap
     rm -f "$tmp"; return 1
   fi
 
-  # 3. archive the original (only now that a verified replacement exists)
-  local arch="$ROOT/$ARCHIVE_DIR"
+  # 2b. content check: converted audio must not have drifted in level. Only
+  # compare when both sides parsed to a real number; an empty/non-numeric
+  # reading (including ffmpeg's "-inf dB" for exact digital silence, which
+  # this parser doesn't capture) skips the check rather than failing it.
+  local smv omv
+  smv=$(mean_vol "$f")
+  omv=$(mean_vol "$tmp")
+  if [[ "$smv" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && [[ "$omv" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
+    if ! awk -v a="$smv" -v b="$omv" 'BEGIN{d=a-b;if(d<0)d=-d;exit !(d<=1.0)}'; then
+      printf '  FAIL  %s (verify failed: content mismatch, mean volume src=%sdB tmp=%sdB)\n' \
+        "${f#$ROOT/}" "$smv" "$omv"
+      rm -f "$tmp"; return 1
+    fi
+  fi
+
+  # 3. archive the original (only now that a verified replacement exists).
+  # Mirror the source's relative path so same-named files in different
+  # subfolders don't collide in the archive.
+  local arch="$ROOT/$ARCHIVE_DIR" rel="${f#$ROOT/}" archdst
+  archdst="$arch/$rel"
   mkdir -p "$arch" || { rm -f "$tmp"; return 1; }
   [ -e "$arch/$ARCHIVE_MARKER" ] || \
     printf 'Originals replaced by djprep. Excluded from scans by this marker.\n' > "$arch/$ARCHIVE_MARKER"
-  if [ -e "$arch/$base" ]; then
-    printf '  SKIP  %s (already archived)\n' "${f#$ROOT/}"
-    rm -f "$tmp"; return 0
+  if [ -e "$archdst" ]; then
+    printf '  SKIP  %s (already archived)\n' "$rel"
+    rm -f "$tmp"; return 2
   fi
-  mv "$f" "$arch/$base" || { rm -f "$tmp"; return 1; }
+  mkdir -p "$(dirname "$archdst")" || { rm -f "$tmp"; return 1; }
+  mv "$f" "$archdst" || { rm -f "$tmp"; return 1; }
 
   # 4. swap the replacement in
   if ! mv "$tmp" "$dst"; then
-    mv "$arch/$base" "$f"       # roll back
+    mv "$archdst" "$f"       # roll back
     printf '  FAIL  %s (swap failed, original restored)\n' "${f#$ROOT/}"
     return 1
   fi
@@ -206,7 +231,7 @@ repair_one() { # path -> convert, verify, archive, swap
 # Allow the test suite to source the functions without running the CLI.
 [ "${DJPREP_LIB:-0}" = "1" ] && return 0
 
-FIX=0; JOBS=4; VERBOSE=0
+FIX=0; VERBOSE=0
 
 usage() {
   cat <<EOF
@@ -217,7 +242,6 @@ Audits <folder> for files this DJ gear cannot play. Read-only by default.
   --fix            convert non-compliant files in place, archiving originals
   --max-bits N     bit-depth ceiling (default $MAX_BITS; use 16 to force 16-bit)
   --allow-flac     treat FLAC as compliant
-  -j N             parallel jobs (default $JOBS)
   -v               also list compliant files
   -h               this help
 
@@ -230,7 +254,6 @@ while [ $# -gt 0 ]; do
     --fix) FIX=1; shift ;;
     --max-bits) MAX_BITS="$2"; shift 2 ;;
     --allow-flac) ALLOW_FLAC=1; shift ;;
-    -j) JOBS="$2"; shift 2 ;;
     -v) VERBOSE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) echo "error: unknown option $1" >&2; usage >&2; exit 2 ;;
@@ -242,7 +265,6 @@ done
 [ -d "$1" ] || { echo "error: not a directory: $1" >&2; exit 1; }
 command -v ffmpeg  >/dev/null || { echo "error: ffmpeg not found (brew install ffmpeg)" >&2; exit 1; }
 command -v ffprobe >/dev/null || { echo "error: ffprobe not found" >&2; exit 1; }
-[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "error: -j must be a positive integer" >&2; exit 2; }
 [[ "$MAX_BITS" =~ ^(16|24)$ ]] || { echo "error: --max-bits must be 16 or 24" >&2; exit 2; }
 
 ROOT=$(cd "$1" && pwd -P)
@@ -273,7 +295,7 @@ scan_files() { # NUL-separated paths, archive and ignore dirs pruned
   find "${args[@]}"
 }
 
-bad=0; total=0; failed=0
+bad=0; total=0; failed=0; skipped=0
 DIST=$(mktemp -t djprepdist); trap 'rm -f "$DIST"' EXIT
 
 printf 'policy: <=%s-bit, %s Hz\nfolder: %s\n\n' \
@@ -302,7 +324,9 @@ while IFS= read -r -d '' f; do
         fi ;;
     esac
     if [ "$FIX" = "1" ]; then
-      repair_one "$f" || failed=$((failed + 1))
+      repair_one "$f"; rc=$?
+      [ "$rc" -eq 1 ] && failed=$((failed + 1))
+      [ "$rc" -eq 2 ] && skipped=$((skipped + 1))
     fi
   fi
 done < <(scan_files)
@@ -313,7 +337,7 @@ if [ "$FIX" = "1" ]; then
   case "$ROOT/$TMP_SUBDIR" in
     */.djprep-tmp) rm -rf "$ROOT/$TMP_SUBDIR" ;;
   esac
-  printf '\n%d converted, %d failed\n' "$((bad - failed))" "$failed"
+  printf '\n%d converted, %d skipped, %d failed\n' "$((bad - failed - skipped))" "$skipped" "$failed"
   [ "$failed" -eq 0 ] || exit 1
   exit 0
 fi
