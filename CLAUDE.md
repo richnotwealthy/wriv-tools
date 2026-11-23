@@ -1,8 +1,11 @@
 # BAG — DJ library
 
 Richie's DJ bag: the music that goes on USB sticks and gets played on Pioneer gear.
-This is a music library, **not a code repo** — it is not under git, and the audio files
-here are irreplaceable masters and purchases. Treat every file as precious.
+The audio files here are irreplaceable masters and purchases — treat every file as
+precious. The folder *is* under git, but only the tooling is tracked: `.gitignore` is a
+whitelist covering `djprep`, `tests/`, `docs/` and this file. **No audio is tracked, and
+none should ever be.** Verify with `git ls-files | grep -ciE '\.(wav|mp3|aiff?|m4a)$'`
+— it must print 0.
 
 ## Structure
 
@@ -50,6 +53,10 @@ Audit is read-only and safe to run anywhere. `--fix` is the only path that write
 it converts to a temp file, verifies it, then moves the original into
 `_original_bad_format/` and the replacement into its place. Nothing is displaced until a
 verified replacement exists.
+
+A suite may exit 3 for SKIPPED. `run_all.sh` surfaces that separately rather than folding
+it into "ALL SUITES PASSED" — the regression gate skips when `~/djprep-fixtures/` is
+absent, and a gate that silently never runs would otherwise read as a pass.
 
 Full design and rationale: `docs/djprep-design.md`.
 

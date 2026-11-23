@@ -8,7 +8,7 @@ GOLD="$ORACLE/golden"
 
 if [ ! -d "$GOLD" ] || [ ! -d "$SRCS" ]; then
   echo "  SKIP regression: isolated oracle missing at $ORACLE"
-  exit 0
+  exit 3
 fi
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
