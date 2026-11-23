@@ -14,9 +14,12 @@ BAG/
 ├── usb/                      crates by energy: light / medium / heavy / fast / big /
 │                             future / chill / memes  (the long-standing organisation)
 ├── usb dump 20261116/        date bucket
-├── 32bit 20261120/           date bucket (see "Do not delete" below)
-├── docs/djprep-design.md     djprep design spec
-└── djprep                    compatibility audit + conversion tool
+├── 32bit 20261120/           date bucket — holds the 16 float32 originals converted
+│                             in Nov 2026, plus their 16-bit outputs in 16bit/
+├── new/                      empty leftover; safe to delete
+├── djprep                    the tool
+├── tests/                    its test suite (run tests/run_all.sh)
+└── docs/                     djprep-design.md (spec), djprep-plan.md (build plan)
 ```
 
 New material arrives in **date buckets** named `<label> YYYYMMDD`. Playlists live in
@@ -46,6 +49,8 @@ then fail on the player — this is the failure mode that motivated `djprep`.
 ./djprep "usb dump 20261116"            # audit (read-only, the default)
 ./djprep --fix "usb dump 20261116"      # convert in place, archive originals
 ./djprep --fix --max-bits 16 folder     # force 16-bit
+./djprep --allow-flac folder            # treat FLAC as compliant (untested on XDJ-RR)
+./djprep -h                             # all flags
 tests/run_all.sh                        # run the full djprep test suite
 ```
 
@@ -57,6 +62,11 @@ verified replacement exists.
 A suite may exit 3 for SKIPPED. `run_all.sh` surfaces that separately rather than folding
 it into "ALL SUITES PASSED" — the regression gate skips when `~/djprep-fixtures/` is
 absent, and a gate that silently never runs would otherwise read as a pass.
+
+**Scope:** djprep is not a general-purpose format converter. It only changes what its
+policy says the gear cannot play (bit depth, sample rate, codec), and leaves everything
+else alone — pointing it at a folder to "convert to MP3" or "resample everything" will
+do nothing. For one-off conversions outside that envelope, use `ffmpeg` directly.
 
 Full design and rationale: `docs/djprep-design.md`.
 
