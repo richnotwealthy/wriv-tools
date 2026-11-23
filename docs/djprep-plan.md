@@ -4,7 +4,7 @@
 
 **Goal:** Build `djprep`, a bash tool that audits a folder of audio for Pioneer DJ hardware compatibility and converts non-compliant files in place, archiving the originals.
 
-**Architecture:** Single bash 3.2 script at `~/Music/BAG/djprep`. A hardcoded policy block defines the compliance envelope. Each file gets one `ffprobe` call, is classified into zero or more violations (depth / rate / codec), and a repair planner maps violations to a minimal ffmpeg invocation. Audit mode is the read-only default; `--fix` converts to a temp file, verifies it, then swaps it into place and archives the original. Work is fanned out with `xargs -P`; workers report tab-delimited status lines to a temp log that the summary reads.
+**Architecture:** Single bash 3.2 script at `~/Music/BAG/djprep`. A hardcoded policy block defines the compliance envelope. Each file gets one `ffprobe` call, is classified into zero or more violations (depth / rate / codec), and a repair planner maps violations to a minimal ffmpeg invocation. Audit mode is the read-only default; `--fix` converts to a temp file, verifies it, then swaps it into place and archives the original. Processing is sequential; status lines are tab-delimited into a temp log that the summary reads. (An early draft claimed `xargs -P` fan-out; that was never implemented and the `-j` flag it implied was removed during Task 5's review.)
 
 **Tech Stack:** bash 3.2 (macOS default), ffmpeg/ffprobe 9.0.2 (Homebrew, no libsoxr), hand-rolled bash test harness (no bats dependency).
 
@@ -451,7 +451,9 @@ git commit -m "feat: add djprep policy block and file classification"
 **Interfaces:**
 - Consumes: `classify`, `in_list` from Task 2.
 - Produces: `scan_files <root>` emits NUL-separated paths with archive/ignore dirs pruned;
-  `main` handles `--fix`, `--max-bits N`, `--allow-flac`, `-j N`, `-v`, `-h`.
+  `main` handles `--fix`, `--max-bits N`, `--allow-flac`, `-v`, `-h`.
+  (`-j N` appears in Task 3's code below but was REMOVED during Task 5's review: it was
+  parsed and validated while wired to nothing. The loop is sequential.)
   Exit code 0 when every file is compliant, 1 when any is not.
 
 - [ ] **Step 1: Write the failing test**
