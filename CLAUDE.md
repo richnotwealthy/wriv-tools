@@ -43,6 +43,7 @@ then fail on the player — this is the failure mode that motivated `djprep`.
 ./djprep "usb dump 20261116"            # audit (read-only, the default)
 ./djprep --fix "usb dump 20261116"      # convert in place, archive originals
 ./djprep --fix --max-bits 16 folder     # force 16-bit
+tests/run_all.sh                        # run the full djprep test suite
 ```
 
 Audit is read-only and safe to run anywhere. `--fix` is the only path that writes:
@@ -62,9 +63,11 @@ Full design and rationale: `docs/djprep-design.md`.
   (`chmod a-w`). Use that, never the originals.
 - **Never delete audio without asking**, even an apparent duplicate. Verify with md5 and
   report; let Richie decide.
-- **Do not delete `32bit 20261120/`.** It holds the 16 float32 sources and the 16
-  known-good 16-bit outputs that serve as djprep's regression oracle. It can go once
-  djprep passes that test.
+- **`32bit 20261120/`**: it held the 16 float32 sources and the 16 known-good 16-bit
+  outputs that served as djprep's regression oracle (a small copy of the pair now lives
+  isolated at `~/djprep-fixtures/oracle/`). djprep's regression test
+  (`tests/test_regression.sh`) now passes — `--max-bits 16` reproduces the stored
+  `to16bit` output byte for byte — so this folder may be retired at Richie's discretion.
 - `usb/wriv samples/` is excluded from compliance checks by policy. The 22 kHz mono
   one-shots in there are intentional and are not problems to fix.
 - Prefer `ffmpeg`/`ffprobe` (Homebrew, 9.0.2). `afconvert` exists but truncates instead
