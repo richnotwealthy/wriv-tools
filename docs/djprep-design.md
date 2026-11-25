@@ -119,7 +119,11 @@ djprep --fix "usb dump 20261116"       # convert
 djprep --fix --max-bits 16 folder      # old to16bit behaviour
 ```
 
-Flags: `--fix`, `--max-bits N`, `--allow-flac`, `-j N`, `-v`, `-h`.
+Flags: `--fix`, `--max-bits N`, `--allow-flac`, `-v`, `-h`.
+
+Processing is sequential. An earlier draft specified `-j N` parallelism; it was removed
+because the flag was never wired to anything, and sequential is the right default for
+code that moves files — a full 487-file audit completes in seconds.
 
 There is no `-n`. Audit *is* the dry run; a second way to say it would be a second thing
 to keep correct.

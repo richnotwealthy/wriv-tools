@@ -1,8 +1,11 @@
 # BAG — DJ library
 
 Richie's DJ bag: the music that goes on USB sticks and gets played on Pioneer gear.
-This is a music library, **not a code repo** — it is not under git, and the audio files
-here are irreplaceable masters and purchases. Treat every file as precious.
+The audio files here are irreplaceable masters and purchases — treat every file as
+precious. The folder *is* under git, but only the tooling is tracked: `.gitignore` is a
+whitelist covering `djprep`, `tests/`, `docs/` and this file. **No audio is tracked, and
+none should ever be.** Verify with `git ls-files | grep -ciE '\.(wav|mp3|aiff?|m4a)$'`
+— it must print 0.
 
 ## Structure
 
@@ -11,9 +14,12 @@ BAG/
 ├── usb/                      crates by energy: light / medium / heavy / fast / big /
 │                             future / chill / memes  (the long-standing organisation)
 ├── usb dump 20261116/        date bucket
-├── 32bit 20261120/           date bucket (see "Do not delete" below)
-├── docs/djprep-design.md     djprep design spec
-└── djprep                    compatibility audit + conversion tool
+├── 32bit 20261120/           date bucket — holds the 16 float32 originals converted
+│                             in Nov 2026, plus their 16-bit outputs in 16bit/
+├── new/                      empty leftover; safe to delete
+├── djprep                    the tool
+├── tests/                    its test suite (run tests/run_all.sh)
+└── docs/                     djprep-design.md (spec), djprep-plan.md (build plan)
 ```
 
 New material arrives in **date buckets** named `<label> YYYYMMDD`. Playlists live in
@@ -43,6 +49,9 @@ then fail on the player — this is the failure mode that motivated `djprep`.
 ./djprep "usb dump 20261116"            # audit (read-only, the default)
 ./djprep --fix "usb dump 20261116"      # convert in place, archive originals
 ./djprep --fix --max-bits 16 folder     # force 16-bit
+./djprep --allow-flac folder            # treat FLAC as compliant (untested on XDJ-RR)
+./djprep -h                             # all flags
+tests/run_all.sh                        # run the full djprep test suite
 ```
 
 Audit is read-only and safe to run anywhere. `--fix` is the only path that writes:
@@ -50,16 +59,32 @@ it converts to a temp file, verifies it, then moves the original into
 `_original_bad_format/` and the replacement into its place. Nothing is displaced until a
 verified replacement exists.
 
+A suite may exit 3 for SKIPPED. `run_all.sh` surfaces that separately rather than folding
+it into "ALL SUITES PASSED" — the regression gate skips when `~/djprep-fixtures/` is
+absent, and a gate that silently never runs would otherwise read as a pass.
+
+**Scope:** djprep is not a general-purpose format converter. It only changes what its
+policy says the gear cannot play (bit depth, sample rate, codec), and leaves everything
+else alone — pointing it at a folder to "convert to MP3" or "resample everything" will
+do nothing. For one-off conversions outside that envelope, use `ffmpeg` directly.
+
 Full design and rationale: `docs/djprep-design.md`.
 
 ## Rules for working in here
 
-- **Never run `--fix` against `usb/` or a real bucket to test something.** Copy to /tmp.
+- **The existing library is PRODUCTION. Never test against it — not even a read-only
+  audit.** Create isolated test folders instead: `mktemp -d` plus `tests/fixtures.sh`'s
+  `mkfix` generates any format you need in seconds. A small isolated fixture beats a
+  copy of real data.
+- A read-only oracle copy for regression lives at `~/djprep-fixtures/oracle/`
+  (`chmod a-w`). Use that, never the originals.
 - **Never delete audio without asking**, even an apparent duplicate. Verify with md5 and
   report; let Richie decide.
-- **Do not delete `32bit 20261120/`.** It holds the 16 float32 sources and the 16
-  known-good 16-bit outputs that serve as djprep's regression oracle. It can go once
-  djprep passes that test.
+- **`32bit 20261120/`**: it held the 16 float32 sources and the 16 known-good 16-bit
+  outputs that served as djprep's regression oracle (a small copy of the pair now lives
+  isolated at `~/djprep-fixtures/oracle/`). djprep's regression test
+  (`tests/test_regression.sh`) now passes — `--max-bits 16` reproduces the stored
+  `to16bit` output byte for byte — so this folder may be retired at Richie's discretion.
 - `usb/wriv samples/` is excluded from compliance checks by policy. The 22 kHz mono
   one-shots in there are intentional and are not problems to fix.
 - Prefer `ffmpeg`/`ffprobe` (Homebrew, 9.0.2). `afconvert` exists but truncates instead
