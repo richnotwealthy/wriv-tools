@@ -1,6 +1,6 @@
 # BAG — DJ library
 
-Richie's DJ bag: the music that goes on USB sticks and gets played on Pioneer gear.
+A DJ library: the music that goes on USB sticks and gets played on Pioneer gear.
 The audio files here are irreplaceable masters and purchases — treat every file as
 precious. The folder *is* under git, but only the tooling is tracked: `.gitignore` is a
 whitelist covering `djprep`, `tests/`, `docs/` and this file. **No audio is tracked, and
@@ -79,12 +79,12 @@ Full design and rationale: `docs/djprep-design.md`.
 - A read-only oracle copy for regression lives at `~/djprep-fixtures/oracle/`
   (`chmod a-w`). Use that, never the originals.
 - **Never delete audio without asking**, even an apparent duplicate. Verify with md5 and
-  report; let Richie decide.
+  report; let the owner decide.
 - **`32bit 20261120/`**: it held the 16 float32 sources and the 16 known-good 16-bit
   outputs that served as djprep's regression oracle (a small copy of the pair now lives
   isolated at `~/djprep-fixtures/oracle/`). djprep's regression test
   (`tests/test_regression.sh`) now passes — `--max-bits 16` reproduces the stored
-  `to16bit` output byte for byte — so this folder may be retired at Richie's discretion.
+  `to16bit` output byte for byte — so this folder may be retired at the owner's discretion.
 - `usb/wriv samples/` is excluded from compliance checks by policy. The 22 kHz mono
   one-shots in there are intentional and are not problems to fix.
 - Prefer `ffmpeg`/`ffprobe` (Homebrew, 9.0.2). `afconvert` exists but truncates instead
@@ -99,7 +99,7 @@ Full design and rationale: `docs/djprep-design.md`.
 - **Prune by marker file, never by folder name.** `32bit` was renamed to
   `32bit 20261120` mid-session and a name-based exclusion silently stopped matching,
   causing handled files to be re-reported as problems.
-- Filenames here contain spaces, unicode (`ROSALÍA`), brackets, parens and ampersands.
+- Filenames here contain spaces, unicode (`BJÖRK`, `Añjali`), brackets, parens and ampersands.
   Use `-print0` / `read -r -d ''` everywhere.
 - Bitrate is a quick bit-depth tell in the rekordbox browser: 1411 = 16/44.1,
   2117 = 24/44.1, 2822 = 32/44.1, 3072 = 32/48.

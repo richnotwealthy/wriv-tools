@@ -5,6 +5,7 @@
 # Un-ignore only the tool files.
 !djprep
 !CLAUDE.md
+!README.md
 !.gitignore
 !docs/**
 !tests/**

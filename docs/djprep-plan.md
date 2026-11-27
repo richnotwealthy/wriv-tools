@@ -951,18 +951,18 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 B="$T/bucket"
 
 echo "awkward filenames:"
-mkfix "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav" 44100 pcm_f32le
-mkfix "$B/jigitz - car crash [Conrad. Remix] & co.wav" 48000 pcm_f32le
-mkfix "$B/LMFAO - PARTY ROCK! (flip) (1).wav"          44100 pcm_f32le
+mkfix "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav" 44100 pcm_f32le
+mkfix "$B/lowcase - night drive [Anon. Edit] & co.wav" 48000 pcm_f32le
+mkfix "$B/SHOUTY - BIG TUNE! (flip) (1).wav"          44100 pcm_f32le
 bash "$DJPREP" --fix "$B" >/dev/null 2>&1
-assert_contains "pcm_s24le" "$(fmt_of "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")" "unicode filename converted"
-assert_contains "pcm_s24le" "$(fmt_of "$B/jigitz - car crash [Conrad. Remix] & co.wav")" "brackets and ampersand converted"
-assert_contains "pcm_s24le" "$(fmt_of "$B/LMFAO - PARTY ROCK! (flip) (1).wav")" "parens and bang converted"
+assert_contains "pcm_s24le" "$(fmt_of "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")" "unicode filename converted"
+assert_contains "pcm_s24le" "$(fmt_of "$B/lowcase - night drive [Anon. Edit] & co.wav")" "brackets and ampersand converted"
+assert_contains "pcm_s24le" "$(fmt_of "$B/SHOUTY - BIG TUNE! (flip) (1).wav")" "parens and bang converted"
 
 echo "idempotency:"
-h=$(md5 -q "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")
+h=$(md5 -q "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")
 bash "$DJPREP" --fix "$B" >/dev/null 2>&1
-assert_eq "$h" "$(md5 -q "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")" "second --fix is a no-op"
+assert_eq "$h" "$(md5 -q "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")" "second --fix is a no-op"
 assert_eq "3" "$(ls -1 "$B/$ARCH"/*.wav | wc -l | tr -d ' ')" "archive did not grow on re-run"
 
 echo "archive pruned by marker, not name:"
@@ -1107,7 +1107,7 @@ for i in 1 2 3 4 5; do
   mkfix "$T/crate a (house)/track $i.wav"  44100 pcm_s24le
   mkfix "$T/crate b (bass)/track $i.mp3"   44100 mp3
 done
-mkfix "$T/crate a (house)/Tokischa, ROSALÍA - Linda (Remix).wav" 48000 pcm_s16le
+mkfix "$T/crate a (house)/Añjali, BJÖRK - Lluvia (Remix).wav" 48000 pcm_s16le
 mkfix "$T/wriv samples/hbd.mp3" 22050 mp3 1
 ./djprep "$T"; echo "exit=$?"
 rm -rf "$T"
@@ -1134,7 +1134,7 @@ Expected: `ALL SUITES PASSED`.
 - [ ] **Step 6: Update CLAUDE.md and commit**
 
 In `CLAUDE.md`, under "Rules for working in here", change the `32bit 20261120` entry to
-note that djprep now passes its regression test, so the folder may be retired at Richie's
+note that djprep now passes its regression test, so the folder may be retired at the owner's
 discretion. Add a line under djprep usage: `tests/run_all.sh` runs the suite.
 
 ```bash

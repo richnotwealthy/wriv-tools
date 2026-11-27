@@ -9,25 +9,25 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 B="$T/bucket"
 
 echo "awkward filenames:"
-mkfix "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav" 44100 pcm_f32le
-mkfix "$B/jigitz - car crash [Conrad. Remix] & co.wav" 48000 pcm_f32le
-mkfix "$B/LMFAO - PARTY ROCK! (flip) (1).wav"          44100 pcm_f32le
+mkfix "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav" 44100 pcm_f32le
+mkfix "$B/lowcase - night drive [Anon. Edit] & co.wav" 48000 pcm_f32le
+mkfix "$B/SHOUTY - BIG TUNE! (flip) (1).wav"          44100 pcm_f32le
 bash "$DJPREP" --fix "$B" >/dev/null 2>&1
-assert_contains "pcm_s24le" "$(fmt_of "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")" "unicode filename converted"
-assert_contains "pcm_s24le" "$(fmt_of "$B/jigitz - car crash [Conrad. Remix] & co.wav")" "brackets and ampersand converted"
-assert_contains "pcm_s24le" "$(fmt_of "$B/LMFAO - PARTY ROCK! (flip) (1).wav")" "parens and bang converted"
+assert_contains "pcm_s24le" "$(fmt_of "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")" "unicode filename converted"
+assert_contains "pcm_s24le" "$(fmt_of "$B/lowcase - night drive [Anon. Edit] & co.wav")" "brackets and ampersand converted"
+assert_contains "pcm_s24le" "$(fmt_of "$B/SHOUTY - BIG TUNE! (flip) (1).wav")" "parens and bang converted"
 
 echo "idempotency:"
-h=$(md5 -q "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")
-arch_h1=$(md5 -q "$B/$ARCH/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")
-arch_h2=$(md5 -q "$B/$ARCH/jigitz - car crash [Conrad. Remix] & co.wav")
-arch_h3=$(md5 -q "$B/$ARCH/LMFAO - PARTY ROCK! (flip) (1).wav")
+h=$(md5 -q "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")
+arch_h1=$(md5 -q "$B/$ARCH/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")
+arch_h2=$(md5 -q "$B/$ARCH/lowcase - night drive [Anon. Edit] & co.wav")
+arch_h3=$(md5 -q "$B/$ARCH/SHOUTY - BIG TUNE! (flip) (1).wav")
 bash "$DJPREP" --fix "$B" >/dev/null 2>&1
-assert_eq "$h" "$(md5 -q "$B/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")" "second --fix is a no-op"
+assert_eq "$h" "$(md5 -q "$B/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")" "second --fix is a no-op"
 assert_eq "3" "$(ls -1 "$B/$ARCH"/*.wav | wc -l | tr -d ' ')" "archive did not grow on re-run"
-assert_eq "$arch_h1" "$(md5 -q "$B/$ARCH/Tokischa, ROSALÍA - Linda (Kuren Remix).wav")" "archived original not overwritten on re-run (1)"
-assert_eq "$arch_h2" "$(md5 -q "$B/$ARCH/jigitz - car crash [Conrad. Remix] & co.wav")" "archived original not overwritten on re-run (2)"
-assert_eq "$arch_h3" "$(md5 -q "$B/$ARCH/LMFAO - PARTY ROCK! (flip) (1).wav")" "archived original not overwritten on re-run (3)"
+assert_eq "$arch_h1" "$(md5 -q "$B/$ARCH/Añjali, BJÖRK - Lluvia (Dúb Remix).wav")" "archived original not overwritten on re-run (1)"
+assert_eq "$arch_h2" "$(md5 -q "$B/$ARCH/lowcase - night drive [Anon. Edit] & co.wav")" "archived original not overwritten on re-run (2)"
+assert_eq "$arch_h3" "$(md5 -q "$B/$ARCH/SHOUTY - BIG TUNE! (flip) (1).wav")" "archived original not overwritten on re-run (3)"
 
 echo "archive pruned by marker, not name:"
 mv "$B/$ARCH" "$B/renamed archive 20261121"
