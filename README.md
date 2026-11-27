@@ -1,3 +1,34 @@
+# wriv-tools
+
+Command-line tools for keeping a DJ library in a state the gear will actually play.
+
+Small, dependency-light scripts. Each one does a single job, is safe to run against a
+real library, and is tested. They target stock macOS — bash 3.2, with `ffmpeg` for
+anything touching audio.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| [`djprep`](#djprep) | Audits a folder for Pioneer DJ hardware compatibility and repairs what won't play |
+
+More to come.
+
+## Conventions
+
+Every tool here follows the same rules, so you can predict how a new one behaves:
+
+- **Read-only by default.** Inspecting is the default action; changing anything requires
+  an explicit flag.
+- **Originals are moved, never deleted.** Anything a tool replaces is archived alongside.
+- **Verify before replacing.** A new file has to prove itself correct before it displaces
+  an old one, and a failure leaves the folder byte-identical.
+- **Exit 0 means nothing to do, 1 means something needs attention.** Scriptable.
+- **Tested with synthesised fixtures.** No audio in the repo, and no test ever reads a
+  real library.
+
+---
+
 # djprep
 
 Audits a folder of audio for Pioneer DJ hardware compatibility and repairs what won't
@@ -60,9 +91,20 @@ would have archived the real audio and swapped silence into its place.
 folder it will recursively import the originals too. Import the top level only, or move
 the archive out first.
 
+## Scope
+
+Not a general-purpose converter. It changes only what its policy says the hardware can't
+play and leaves everything else alone. For one-off conversions, use `ffmpeg` directly.
+
+---
+
 ## Requirements
 
 `ffmpeg` and `ffprobe` on PATH. Targets bash 3.2, so it runs on stock macOS.
+
+```bash
+brew install ffmpeg
+```
 
 ## Tests
 
@@ -76,7 +118,7 @@ may exit 3 for SKIPPED, surfaced separately rather than folded into a pass.
 The safety-critical assertions are mutation-tested: reverting the step ordering, breaking
 marker-based archive pruning, or changing the dither method each turn the suite red.
 
-## Scope
+## Design notes
 
-Not a general-purpose converter. It changes only what its policy says the hardware can't
-play and leaves everything else alone. For one-off conversions, use `ffmpeg` directly.
+`docs/` holds the design spec and build plan for `djprep`, including the hardware
+research the policy defaults are derived from.
