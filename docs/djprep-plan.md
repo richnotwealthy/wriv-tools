@@ -4,11 +4,17 @@
 
 **Goal:** Build `djprep`, a bash tool that audits a folder of audio for Pioneer DJ hardware compatibility and converts non-compliant files in place, archiving the originals.
 
-**Architecture:** Single bash 3.2 script at `~/Music/BAG/djprep`. A hardcoded policy block defines the compliance envelope. Each file gets one `ffprobe` call, is classified into zero or more violations (depth / rate / codec), and a repair planner maps violations to a minimal ffmpeg invocation. Audit mode is the read-only default; `--fix` converts to a temp file, verifies it, then swaps it into place and archives the original. Processing is sequential; status lines are tab-delimited into a temp log that the summary reads. (An early draft claimed `xargs -P` fan-out; that was never implemented and the `-j` flag it implied was removed during Task 5's review.)
+**Architecture:** Single bash 3.2 script at `~/projects/wriv-tools/djprep`. A hardcoded policy block defines the compliance envelope. Each file gets one `ffprobe` call, is classified into zero or more violations (depth / rate / codec), and a repair planner maps violations to a minimal ffmpeg invocation. Audit mode is the read-only default; `--fix` converts to a temp file, verifies it, then swaps it into place and archives the original. Processing is sequential; status lines are tab-delimited into a temp log that the summary reads. (An early draft claimed `xargs -P` fan-out; that was never implemented and the `-j` flag it implied was removed during Task 5's review.)
 
 **Tech Stack:** bash 3.2 (macOS default), ffmpeg/ffprobe 9.0.2 (Homebrew, no libsoxr), hand-rolled bash test harness (no bats dependency).
 
-**Spec:** `~/Music/BAG/docs/djprep-design.md`
+**Spec:** `~/projects/wriv-tools/docs/djprep-design.md`
+
+> **Historical note.** This plan was written and executed while the tool lived inside the
+> music library at `~/Music/BAG`. It has since moved to `~/projects/wriv-tools`. The
+> `cd ~/Music/BAG` lines below are left as written so the record stays accurate; read
+> them as "the repo root". The `-j` flag it specifies was removed during Task 5's review.
+
 
 ## Global Constraints
 
@@ -16,13 +22,13 @@ Every task's requirements implicitly include this section.
 
 - **Target shell is bash 3.2.** No `${var,,}`, no `${var^^}`, no `mapfile`/`readarray`, no `declare -A`. These are syntax errors on macOS, not warnings. Verify with `bash -n` after every edit.
 - **The existing library is PRODUCTION. Never test anything against it — not even a
-  read-only audit.** `~/Music/BAG/usb`, `~/Music/BAG/usb dump 20261116`, and
-  `~/Music/BAG/32bit 20261120` are irreplaceable and off-limits to every test, every
+  read-only audit.** `~/projects/wriv-tools/usb`, `~/projects/wriv-tools/usb dump 20261116`, and
+  `~/projects/wriv-tools/32bit 20261120` are irreplaceable and off-limits to every test, every
   command, and every subagent. All testing uses isolated fixtures created under `/tmp`
   or `~/djprep-fixtures`. If you need realistic input, generate it with `mkfix` or use
   the read-only oracle copy at `~/djprep-fixtures/oracle/` — never the originals.
 - **Never delete audio.** Not even apparent duplicates.
-- **Do not delete `~/Music/BAG/32bit 20261120/`** — it is the regression oracle for Task 7.
+- **Do not delete `~/projects/wriv-tools/32bit 20261120/`** — it is the regression oracle for Task 7.
 - **Filenames contain spaces, unicode, brackets, parens, ampersands.** Use `find -print0` and `while IFS= read -r -d ''` everywhere. Quote every expansion.
 - **Canonical conversion invocation** (verified working for 16-bit, 24-bit, and resampling):
   ```
@@ -49,17 +55,17 @@ Every task's requirements implicitly include this section.
 
 | File | Responsibility |
 |---|---|
-| `~/Music/BAG/djprep` | The whole tool. Policy, classification, repair planning, audit, fix. |
-| `~/Music/BAG/tests/lib.sh` | Assertion helpers and the pass/fail counter. |
-| `~/Music/BAG/tests/fixtures.sh` | `mkfix` — generates synthetic audio of any codec/rate/channels. |
-| `~/Music/BAG/tests/test_classify.sh` | Task 2 — probe, depth derivation, nearest-rate, verdicts. |
-| `~/Music/BAG/tests/test_audit.sh` | Task 3 — scanning, pruning, report output. |
-| `~/Music/BAG/tests/test_repair.sh` | Task 4 — violation → ffmpeg target mapping. |
-| `~/Music/BAG/tests/test_fix.sh` | Task 5 — conversion, verification, swap, archive. |
-| `~/Music/BAG/tests/test_edge.sh` | Task 6 — collisions, unicode, corrupt input, idempotency. |
-| `~/Music/BAG/tests/test_regression.sh` | Task 7 — md5 match against stored to16bit output. |
-| `~/Music/BAG/tests/run_all.sh` | Runs every `test_*.sh`, aggregates, exits non-zero on failure. |
-| `~/Music/BAG/.gitignore` | Whitelist: ignore everything, unignore tool files only. |
+| `~/projects/wriv-tools/djprep` | The whole tool. Policy, classification, repair planning, audit, fix. |
+| `~/projects/wriv-tools/tests/lib.sh` | Assertion helpers and the pass/fail counter. |
+| `~/projects/wriv-tools/tests/fixtures.sh` | `mkfix` — generates synthetic audio of any codec/rate/channels. |
+| `~/projects/wriv-tools/tests/test_classify.sh` | Task 2 — probe, depth derivation, nearest-rate, verdicts. |
+| `~/projects/wriv-tools/tests/test_audit.sh` | Task 3 — scanning, pruning, report output. |
+| `~/projects/wriv-tools/tests/test_repair.sh` | Task 4 — violation → ffmpeg target mapping. |
+| `~/projects/wriv-tools/tests/test_fix.sh` | Task 5 — conversion, verification, swap, archive. |
+| `~/projects/wriv-tools/tests/test_edge.sh` | Task 6 — collisions, unicode, corrupt input, idempotency. |
+| `~/projects/wriv-tools/tests/test_regression.sh` | Task 7 — md5 match against stored to16bit output. |
+| `~/projects/wriv-tools/tests/run_all.sh` | Runs every `test_*.sh`, aggregates, exits non-zero on failure. |
+| `~/projects/wriv-tools/.gitignore` | Whitelist: ignore everything, unignore tool files only. |
 
 `djprep` is one file by design. It is a single-purpose CLI with no reusable parts, and a
 reader should be able to hold all of it at once. If it passes ~400 lines, revisit.
@@ -69,11 +75,11 @@ reader should be able to hold all of it at once. If it passes ~400 lines, revisi
 ### Task 1: Version control and test harness
 
 **Files:**
-- Create: `~/Music/BAG/.gitignore`
-- Create: `~/Music/BAG/tests/lib.sh`
-- Create: `~/Music/BAG/tests/fixtures.sh`
-- Create: `~/Music/BAG/tests/run_all.sh`
-- Test: `~/Music/BAG/tests/test_harness.sh`
+- Create: `~/projects/wriv-tools/.gitignore`
+- Create: `~/projects/wriv-tools/tests/lib.sh`
+- Create: `~/projects/wriv-tools/tests/fixtures.sh`
+- Create: `~/projects/wriv-tools/tests/run_all.sh`
+- Test: `~/projects/wriv-tools/tests/test_harness.sh`
 
 **Interfaces:**
 - Consumes: nothing.
@@ -223,7 +229,7 @@ finish
 
 - [ ] **Step 6: Run it**
 
-Run: `bash ~/Music/BAG/tests/test_harness.sh`
+Run: `bash ~/projects/wriv-tools/tests/test_harness.sh`
 Expected: `6 passed, 0 failed`. If `bits_per_raw_sample` renders as `N/A` rather than
 empty, adjust the two `assert_eq` expectations to match actual output — the point is that
 mkfix produces the requested format, not the exact CSV spelling.
@@ -257,8 +263,8 @@ git commit -m "test: add bash test harness and audio fixture generator"
 ### Task 2: Probe and classification
 
 **Files:**
-- Create: `~/Music/BAG/djprep`
-- Test: `~/Music/BAG/tests/test_classify.sh`
+- Create: `~/projects/wriv-tools/djprep`
+- Test: `~/projects/wriv-tools/tests/test_classify.sh`
 
 **Interfaces:**
 - Consumes: Task 1's `assert_eq`, `mkfix`.
@@ -318,7 +324,7 @@ finish
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `bash ~/Music/BAG/tests/test_classify.sh`
+Run: `bash ~/projects/wriv-tools/tests/test_classify.sh`
 Expected: FAIL — `../djprep: No such file or directory`.
 
 - [ ] **Step 3: Write `djprep` with the policy block and classification functions**
@@ -429,7 +435,7 @@ exit 1
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `bash -n ~/Music/BAG/djprep && bash ~/Music/BAG/tests/test_classify.sh`
+Run: `bash -n ~/projects/wriv-tools/djprep && bash ~/projects/wriv-tools/tests/test_classify.sh`
 Expected: `16 passed, 0 failed`.
 
 - [ ] **Step 5: Commit**
@@ -445,8 +451,8 @@ git commit -m "feat: add djprep policy block and file classification"
 ### Task 3: Audit mode
 
 **Files:**
-- Modify: `~/Music/BAG/djprep` (replace the Task 2 stub with argument parsing and audit)
-- Test: `~/Music/BAG/tests/test_audit.sh`
+- Modify: `~/projects/wriv-tools/djprep` (replace the Task 2 stub with argument parsing and audit)
+- Test: `~/projects/wriv-tools/tests/test_audit.sh`
 
 **Interfaces:**
 - Consumes: `classify`, `in_list` from Task 2.
@@ -511,7 +517,7 @@ finish
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `bash ~/Music/BAG/tests/test_audit.sh`
+Run: `bash ~/projects/wriv-tools/tests/test_audit.sh`
 Expected: FAIL — the stub prints "CLI not implemented yet" and exits 1.
 
 - [ ] **Step 3: Replace the stub with argument parsing, scanning and the audit report**
@@ -626,7 +632,7 @@ exit 0
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `bash -n ~/Music/BAG/djprep && bash ~/Music/BAG/tests/test_audit.sh`
+Run: `bash -n ~/projects/wriv-tools/djprep && bash ~/projects/wriv-tools/tests/test_audit.sh`
 Expected: `7 passed, 0 failed`.
 
 - [ ] **Step 5: Audit the real library read-only**
@@ -652,8 +658,8 @@ git commit -m "feat: add audit mode with pruning and format distribution"
 ### Task 4: Repair planner
 
 **Files:**
-- Modify: `~/Music/BAG/djprep` (add `plan_repair` next to `classify`)
-- Test: `~/Music/BAG/tests/test_repair.sh`
+- Modify: `~/projects/wriv-tools/djprep` (add `plan_repair` next to `classify`)
+- Test: `~/projects/wriv-tools/tests/test_repair.sh`
 
 **Interfaces:**
 - Consumes: `depth_of`, `nearest_rate`, `classify` from Task 2.
@@ -697,7 +703,7 @@ finish
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `bash ~/Music/BAG/tests/test_repair.sh`
+Run: `bash ~/projects/wriv-tools/tests/test_repair.sh`
 Expected: FAIL — `plan_repair: command not found`.
 
 - [ ] **Step 3: Add `plan_repair` to `djprep`, immediately after `classify`**
@@ -740,7 +746,7 @@ plan_repair() { # codec depth rate violations src_ext -> tgt_codec|tgt_rate|tgt_
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `bash -n ~/Music/BAG/djprep && bash ~/Music/BAG/tests/test_repair.sh`
+Run: `bash -n ~/projects/wriv-tools/djprep && bash ~/projects/wriv-tools/tests/test_repair.sh`
 Expected: `9 passed, 0 failed`.
 
 - [ ] **Step 5: Commit**
@@ -756,8 +762,8 @@ git commit -m "feat: add minimal-change repair planner"
 ### Task 5: The --fix executor
 
 **Files:**
-- Modify: `~/Music/BAG/djprep` (add `repair_one`, call it from the scan loop when `FIX=1`)
-- Test: `~/Music/BAG/tests/test_fix.sh`
+- Modify: `~/projects/wriv-tools/djprep` (add `repair_one`, call it from the scan loop when `FIX=1`)
+- Test: `~/projects/wriv-tools/tests/test_fix.sh`
 
 **Interfaces:**
 - Consumes: `classify`, `plan_repair`.
@@ -819,7 +825,7 @@ finish
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `bash ~/Music/BAG/tests/test_fix.sh`
+Run: `bash ~/projects/wriv-tools/tests/test_fix.sh`
 Expected: FAIL — `--fix` is parsed but does nothing, so `float.wav` is still `pcm_f32le`.
 
 - [ ] **Step 3: Add `repair_one` after `plan_repair`**
@@ -915,7 +921,7 @@ Initialise `failed=0` next to `bad=0`.
 
 - [ ] **Step 5: Run the test to verify it passes**
 
-Run: `bash -n ~/Music/BAG/djprep && bash ~/Music/BAG/tests/test_fix.sh`
+Run: `bash -n ~/projects/wriv-tools/djprep && bash ~/projects/wriv-tools/tests/test_fix.sh`
 Expected: `11 passed, 0 failed`.
 
 - [ ] **Step 6: Commit**
@@ -931,8 +937,8 @@ git commit -m "feat: add --fix with verify-then-swap ordering"
 ### Task 6: Edge cases and idempotency
 
 **Files:**
-- Modify: `~/Music/BAG/djprep` (only if a test exposes a defect)
-- Test: `~/Music/BAG/tests/test_edge.sh`
+- Modify: `~/projects/wriv-tools/djprep` (only if a test exposes a defect)
+- Test: `~/projects/wriv-tools/tests/test_edge.sh`
 
 **Interfaces:**
 - Consumes: everything from Tasks 2–5. Adds no new functions.
@@ -996,7 +1002,7 @@ finish
 
 - [ ] **Step 2: Run it and record every failure**
 
-Run: `bash ~/Music/BAG/tests/test_edge.sh`
+Run: `bash ~/projects/wriv-tools/tests/test_edge.sh`
 Expected: some failures. Likely candidates: the collision check compares against `$dst`
 but the archive check uses `$base`; `rmdir` on the temp dir fails if a failed conversion
 left a file behind. Do not guess — read each failure.
@@ -1010,7 +1016,7 @@ check that the path ends in `.djprep-tmp`.
 
 - [ ] **Step 4: Run the whole suite**
 
-Run: `bash ~/Music/BAG/tests/run_all.sh`
+Run: `bash ~/projects/wriv-tools/tests/run_all.sh`
 Expected: `ALL SUITES PASSED`.
 
 - [ ] **Step 5: Commit**
@@ -1026,8 +1032,8 @@ git commit -m "fix: handle collisions, corrupt input, and marker-based archive p
 ### Task 7: Regression gate and real-library verification
 
 **Files:**
-- Test: `~/Music/BAG/tests/test_regression.sh`
-- Modify: `~/Music/BAG/CLAUDE.md` (record that djprep is built and the oracle is spent)
+- Test: `~/projects/wriv-tools/tests/test_regression.sh`
+- Modify: `~/projects/wriv-tools/CLAUDE.md` (record that djprep is built and the oracle is spent)
 
 **Interfaces:**
 - Consumes: the complete `djprep`.
@@ -1085,7 +1091,7 @@ finish
 
 - [ ] **Step 2: Run it**
 
-Run: `bash ~/Music/BAG/tests/test_regression.sh`
+Run: `bash ~/projects/wriv-tools/tests/test_regression.sh`
 Expected: `2 passed, 0 failed`.
 
 If files differ, diff the invocations before changing anything. `to16bit` used
@@ -1128,7 +1134,7 @@ investigate immediately.
 
 - [ ] **Step 5: Run the whole suite one final time**
 
-Run: `bash ~/Music/BAG/tests/run_all.sh`
+Run: `bash ~/projects/wriv-tools/tests/run_all.sh`
 Expected: `ALL SUITES PASSED`.
 
 - [ ] **Step 6: Update CLAUDE.md and commit**
